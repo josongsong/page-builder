@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이커머스 페이지 빌더</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        .ghost-class {
+            opacity: 0.4;
+            background: #c8ebfb;
+            border: 1px dashed #4d9dea;
+        }
+        .component-item:hover {
+            cursor: grab;
+        }
+        .canvas-component {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            min-height: 50px; /* Ensure drop target is visible */
+        }
+        .canvas-component > .component-content {
+            flex-grow: 1;
+            overflow: hidden;
+            height: 100%;
+        }
+        .canvas-component:hover {
+            cursor: pointer;
+            outline: 2px dashed #4d9dea;
+        }
+        .selected-component {
+            outline: 2px solid #4d9dea !important;
+            box-shadow: 0 0 10px rgba(77, 157, 234, 0.5);
+            z-index: 20;
+        }
+        .canvas-grid {
+            display: grid;
+            align-content: flex-start;
+        }
+        #mobile-canvas, .grid-container.mobile {
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            padding: 16px;
+        }
+        #pc-canvas, .grid-container.pc {
+            grid-template-columns: repeat(12, 1fr);
+            gap: 20px;
+            padding: 24px;
+        }
+        .resize-handle-x, .resize-handle-y {
+            position: absolute;
+            background-color: #4d9dea;
+            border-radius: 4px;
+            opacity: 0;
+            transition: opacity 0.2s;
+            z-index: 30;
+        }
+        .resize-handle-x { right: -4px; top: 50%; transform: translateY(-50%); width: 8px; height: 40px; cursor: col-resize; }
+        .resize-handle-y { bottom: -4px; left: 50%; transform: translateX(-50%); width: 40px; height: 8px; cursor: row-resize; }
+        .canvas-component:hover .resize-handle-x, .selected-component .resize-handle-x,
+        .canvas-component:hover .resize-handle-y, .selected-component .resize-handle-y {
+            opacity: 1;
+        }
+        /* Layout Component Styles */
+        .layout-container {
+            border: 1px dashed #ccc;
+            padding: 1rem;
+            min-height: 100px;
+            width: 100%;
+            height: 100%;
+        }
+        .row-container { display: flex; flex-direction: row; gap: 1rem; align-items: flex-start; }
+        .column-container { display: flex; flex-direction: column; gap: 1rem; align-items: flex-start;}
+        .box-container.floating-box { position: absolute; cursor: move; }
+
+        /* Layer Panel Styles */
+        #layer-panel ul { padding-left: 1rem; }
+        #layer-panel li {
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 2px;
+        }
+        #layer-panel li:hover { background-color: #f0f0f0; }
+        #layer-panel li.selected-layer {
+            background-color: #dbeafe;
+            font-weight: 600;
+            color: #1e40af;
+        }
+        /* Viewport Styles */
+        #viewport-wrapper { cursor: grab; }
+        #viewport-wrapper.panning { cursor: grabbing; }
+        #viewport-container { position: relative; width: 100%; height: 100%; }
+        .viewport { position: absolute; display: flex; flex-direction: column; }
+        .viewport-title { cursor: grab; }
+        .viewport-title:active { cursor: grabbing; }
+        .resize-handle-viewport { position: absolute; background: transparent; z-index: 50; }
+        .handle-t { top: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+        .handle-r { top: 8px; right: -4px; bottom: 8px; width: 8px; cursor: ew-resize; }
+        .handle-b { bottom: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+        .handle-l { top: 8px; left: -4px; bottom: 8px; width: 8px; cursor: ew-resize; }
+
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <div class="flex h-screen">
+        <!-- 1. 컴포넌트 & 레이어 목록 (왼쪽 사이드바) -->
+        <aside class="w-1/5 bg-white p-4 flex flex-col shadow-lg z-10">
+            <div class="flex-1 overflow-y-auto">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2">컴포넌트</h2>
+                <div id="component-list" class="space-y-2 pb-4">
+                    <h3 class="text-lg font-bold mb-2">기본 컴포넌트</h3>
+                    <div class="component-item border p-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition" data-component-type="header"><p class="font-semibold">헤더</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition" data-component-type="hero"><p class="font-semibold">히어로</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition" data-component-type="product-list"><p class="font-semibold">상품 목록</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition" data-component-type="footer"><p class="font-semibold">푸터</p></div>
+                    
+                    <h3 class="text-lg font-bold mt-4 pt-2 border-t">콘텐츠</h3>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="text"><p class="font-semibold">텍스트</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="button"><p class="font-semibold">버튼</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="image"><p class="font-semibold">이미지</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="card"><p class="font-semibold">카드</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="banner"><p class="font-semibold">배너</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="video"><p class="font-semibold">비디오</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-green-50 hover:bg-green-100 transition" data-component-type="form"><p class="font-semibold">폼</p></div>
+                    
+                    <h3 class="text-lg font-bold mt-4 pt-2 border-t">레이아웃</h3>
+                    <div class="component-item border p-3 rounded-lg bg-blue-50 hover:bg-blue-100 transition" data-component-type="grid"><p class="font-semibold">Grid</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-blue-50 hover:bg-blue-100 transition" data-component-type="row"><p class="font-semibold">Row</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-blue-50 hover:bg-blue-100 transition" data-component-type="column"><p class="font-semibold">Column</p></div>
+                    <div class="component-item border p-3 rounded-lg bg-purple-50 hover:bg-purple-100 transition" data-component-type="box"><p class="font-semibold">Box (Floating)</p></div>
+                </div>
+            </div>
+            <div class="mt-6 border-t pt-4 flex-1 overflow-y-auto">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2">레이어 계층</h2>
+                <div id="layer-panel" class="pb-4"></div>
+            </div>
+        </aside>
+
+        <!-- 2. 페이지 빌더 뷰포트 (중앙) -->
+        <main id="main-content" class="w-3/5 bg-gray-200 overflow-hidden relative">
+             <div id="viewport-wrapper" class="w-full h-full">
+                <div id="viewport-container">
+                    
+                    <!-- Mobile Viewport -->
+                    <div id="mobile-viewport" class="viewport" style="width: 375px; height: 667px;">
+                        <h3 class="viewport-title text-center font-bold text-gray-600 mb-2 py-1">
+                            Mobile <span id="mobile-dimensions" class="text-sm font-normal text-gray-500"></span>
+                        </h3>
+                        <div class="flex-grow rounded-2xl shadow-2xl overflow-hidden p-2 bg-gray-800">
+                            <div id="mobile-canvas-wrapper" class="relative w-full h-full rounded-[10px] overflow-hidden">
+                                <div id="mobile-canvas" class="canvas-grid h-full w-full bg-white overflow-y-auto" data-id="root-mobile"></div>
+                            </div>
+                        </div>
+                        <div class="resize-handle-viewport handle-t"></div>
+                        <div class="resize-handle-viewport handle-r"></div>
+                        <div class="resize-handle-viewport handle-b"></div>
+                        <div class="resize-handle-viewport handle-l"></div>
+                    </div>
+
+                    <!-- PC Viewport -->
+                    <div id="pc-viewport" class="viewport" style="width: 1280px; height: 720px;">
+                         <h3 class="viewport-title text-center font-bold text-gray-600 mb-2 py-1">
+                            PC <span id="pc-dimensions" class="text-sm font-normal text-gray-500"></span>
+                        </h3>
+                        <div class="flex-grow bg-white rounded-lg shadow-inner">
+                             <div id="pc-canvas-wrapper" class="relative w-full h-full rounded-lg overflow-hidden">
+                                <div id="pc-canvas" class="canvas-grid h-full w-full overflow-y-auto" data-id="root-pc"></div>
+                            </div>
+                        </div>
+                        <div class="resize-handle-viewport handle-t"></div>
+                        <div class="resize-handle-viewport handle-r"></div>
+                        <div class="resize-handle-viewport handle-b"></div>
+                        <div class="resize-handle-viewport handle-l"></div>
+                    </div>
+
+                </div>
+            </div>
+            <!-- Zoom Controls -->
+            <div id="zoom-controls" class="absolute bottom-4 right-4 bg-white rounded-lg shadow-md text-sm font-semibold py-1 px-3 cursor-pointer">
+                100%
+            </div>
+        </main>
+
+        <!-- 3. 속성 패널 (오른쪽 사이드바) -->
+        <aside class="w-1/5 bg-white p-4 overflow-y-auto shadow-lg z-10">
+            <h2 class="text-xl font-bold mb-4 border-b pb-2">속성</h2>
+            <div id="properties-panel">
+                <p class="text-gray-500">수정할 컴포넌트를 캔버스에서 선택하세요.</p>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 컴포넌트 HTML 템플릿 (숨겨져 있음) -->
+    <div class="hidden">
+        <div id="template-header"><header class="bg-white shadow-md p-4 flex justify-between items-center h-full"><h1 class="text-2xl font-bold text-gray-800" data-prop="logo-text">로고</h1><nav class="hidden md:flex space-x-6"><a href="#" class="text-gray-600 hover:text-blue-500" data-prop="nav-link-1">홈</a><a href="#" class="text-gray-600 hover:text-blue-500" data-prop="nav-link-2">상품</a><a href="#" class="text-gray-600 hover:text-blue-500" data-prop="nav-link-3">소개</a></nav><div class="flex items-center space-x-4"><i data-lucide="search" class="w-5 h-5 text-gray-600"></i><i data-lucide="shopping-cart" class="w-5 h-5 text-gray-600"></i></div></header></div>
+        <div id="template-hero"><section class="bg-blue-600 text-white text-center p-20 rounded-lg flex flex-col justify-center items-center h-full"><h2 class="text-4xl font-bold mb-4" data-prop="headline">놀라운 제품을 만나보세요</h2><p class="text-lg mb-8" data-prop="subheadline">최고의 퀄리티, 합리적인 가격.</p><a href="#" class="bg-white text-blue-600 font-bold py-3 px-6 rounded-full hover:bg-gray-100 transition" data-prop="cta-button">지금 구매하기</a></section></div>
+        <div id="template-product-list"><div class="container mx-auto p-4 h-full"><h2 class="text-3xl font-bold text-center mb-8" data-prop="title">추천 상품</h2><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8"><div class="bg-white rounded-lg shadow-md overflow-hidden"><img src="https://placehold.co/400x300/e2e8f0/333?text=Product+1" alt="Product Image" class="w-full h-48 object-cover"><div class="p-4"><h3 class="font-bold text-lg">편안한 스니커즈</h3><p class="text-gray-600">₩120,000</p></div></div><div class="bg-white rounded-lg shadow-md overflow-hidden"><img src="https://placehold.co/400x300/e2e8f0/333?text=Product+2" alt="Product Image" class="w-full h-48 object-cover"><div class="p-4"><h3 class="font-bold text-lg">스타일리시 백팩</h3><p class="text-gray-600">₩89,000</p></div></div><div class="bg-white rounded-lg shadow-md overflow-hidden"><img src="https://placehold.co/400x300/e2e8f0/333?text=Product+3" alt="Product Image" class="w-full h-48 object-cover"><div class="p-4"><h3 class="font-bold text-lg">클래식 손목시계</h3><p class="text-gray-600">₩250,000</p></div></div><div class="bg-white rounded-lg shadow-md overflow-hidden"><img src="https://placehold.co/400x300/e2e8f0/333?text=Product+4" alt="Product Image" class="w-full h-48 object-cover"><div class="p-4"><h3 class="font-bold text-lg">무선 이어폰</h3><p class="text-gray-600">₩150,000</p></div></div></div></div></div>
+        <div id="template-footer"><footer class="bg-gray-800 text-white p-8 h-full flex items-center justify-center"><div class="container mx-auto text-center"><p data-prop="copyright">&copy; 2025 Your Company. All Rights Reserved.</p></div></footer></div>
+        
+        <!-- 새로운 콘텐츠 컴포넌트 템플릿 -->
+        <div id="template-text"><div class="p-4 h-full flex items-center"><p class="text-lg" data-prop="content">여기에 텍스트를 입력하세요</p></div></div>
+        <div id="template-button"><div class="p-4 h-full flex items-center justify-center"><button class="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 transition" data-prop="text">버튼</button></div></div>
+        <div id="template-image"><div class="p-4 h-full flex items-center justify-center"><img src="https://placehold.co/400x300/e2e8f0/333?text=Image" alt="Image" class="max-w-full max-h-full object-contain rounded-lg" data-prop="src"></div></div>
+        <div id="template-card"><div class="bg-white rounded-lg shadow-md p-6 h-full flex flex-col"><img src="https://placehold.co/300x200/e2e8f0/333?text=Card+Image" alt="Card Image" class="w-full h-32 object-cover rounded mb-4" data-prop="image"><h3 class="text-xl font-bold mb-2" data-prop="title">카드 제목</h3><p class="text-gray-600 flex-grow" data-prop="description">카드 설명을 여기에 입력하세요.</p><button class="mt-4 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition" data-prop="button-text">자세히 보기</button></div></div>
+        <div id="template-banner"><div class="bg-gradient-to-r from-purple-500 to-pink-500 text-white p-8 h-full flex flex-col justify-center items-center text-center"><h2 class="text-3xl font-bold mb-4" data-prop="title">배너 제목</h2><p class="text-lg mb-6" data-prop="subtitle">배너 부제목</p><button class="bg-white text-purple-500 px-6 py-3 rounded-full font-semibold hover:bg-gray-100 transition" data-prop="cta">액션 버튼</button></div></div>
+        <div id="template-video"><div class="p-4 h-full flex items-center justify-center"><div class="relative w-full h-full bg-gray-900 rounded-lg flex items-center justify-center"><div class="text-white text-center"><i data-lucide="play" class="w-16 h-16 mx-auto mb-4"></i><p class="text-lg" data-prop="title">비디오 제목</p><p class="text-sm text-gray-400" data-prop="description">비디오 설명</p></div></div></div></div>
+        <div id="template-form"><div class="bg-white p-6 rounded-lg shadow-md h-full"><h3 class="text-xl font-bold mb-4" data-prop="title">문의하기</h3><form class="space-y-4"><div><label class="block text-sm font-medium text-gray-700 mb-1">이름</label><input type="text" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="이름을 입력하세요"></div><div><label class="block text-sm font-medium text-gray-700 mb-1">이메일</label><input type="email" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="이메일을 입력하세요"></div><div><label class="block text-sm font-medium text-gray-700 mb-1">메시지</label><textarea class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" rows="3" placeholder="메시지를 입력하세요"></textarea></div><button type="submit" class="w-full bg-blue-500 text-white py-2 px-4 rounded-md hover:bg-blue-600 transition" data-prop="submit-text">전송</button></form></div></div>
+        
+        <!-- 레이아웃 컴포넌트 템플릿 -->
+        <div id="template-row"><div class="layout-container row-container"></div></div>
+        <div id="template-column"><div class="layout-container column-container"></div></div>
+        <div id="template-box"><div class="layout-container box-container"></div></div>
+        <div id="template-grid"><div class="layout-container grid-container canvas-grid"></div></div>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const componentList = document.getElementById('component-list');
+            const pcCanvas = document.getElementById('pc-canvas');
+            const mobileCanvas = document.getElementById('mobile-canvas');
+            const propertiesPanel = document.getElementById('properties-panel');
+            const layerPanel = document.getElementById('layer-panel');
+            
+            let pageState = {
+                rootComponents: [],
+                selectedComponentId: null
+            };
+
+            const gridConfig = {
+                pc: { columns: 12, gap: 20 },
+                mobile: { columns: 4, gap: 8 }
+            };
+
+            const heightScale = [
+                { class: 'h-auto', name: 'Auto' }, { class: 'h-24', name: '96px' }, { class: 'h-32', name: '128px' }, { class: 'h-48', name: '192px' }, { class: 'h-64', name: '256px' }, { class: 'h-80', name: '320px' }, { class: 'h-96', name: '384px' }, { class: 'h-[50vh]', name: '50% 화면 높이' }, { class: 'h-screen', name: '전체 화면 높이' }
+            ];
+
+            function fullRender() {
+                renderAllCanvases();
+                renderLayerPanel();
+            }
+
+            function renderAllCanvases() {
+                renderCanvas(pcCanvas.parentElement, pageState.rootComponents, 'pc');
+                renderCanvas(mobileCanvas.parentElement, pageState.rootComponents, 'mobile');
+                lucide.createIcons();
+                if (pageState.selectedComponentId) {
+                    selectComponent(pageState.selectedComponentId);
+                }
+            }
+
+            function renderCanvas(containerEl, componentsData, device) {
+                const isRoot = containerEl.id.includes('canvas-wrapper');
+                const targetEl = isRoot ? containerEl.querySelector('.canvas-grid') : containerEl;
+                
+                targetEl.innerHTML = '';
+                if(isRoot) {
+                    containerEl.querySelectorAll('.floating-box').forEach(e => e.remove());
+                }
+
+                if (componentsData.length === 0 && targetEl.classList.contains('canvas-grid')) {
+                     const placeholder = document.createElement('div');
+                     placeholder.className = `placeholder text-center text-gray-400 py-20 col-span-12`;
+                     placeholder.innerHTML = `<p>컴포넌트를 드래그하세요.</p>`;
+                     targetEl.appendChild(placeholder);
+                }
+
+                componentsData.forEach(compData => {
+                    const template = document.getElementById(`template-${compData.type}`);
+                    if (!template) return;
+
+                    const newComponent = document.createElement('div');
+                    newComponent.dataset.id = compData.id;
+                    
+                    const content = document.createElement('div');
+                    content.className = 'component-content';
+                    content.innerHTML = template.cloneNode(true).innerHTML;
+
+                    Object.keys(compData.props).forEach(propKey => {
+                        const propEl = content.querySelector(`[data-prop="${propKey}"]`);
+                        if (propEl) propEl.textContent = compData.props[propKey];
+                    });
+                    
+                    newComponent.appendChild(content);
+
+                    const resizeHandleX = document.createElement('div');
+                    resizeHandleX.className = 'resize-handle-x';
+                    const resizeHandleY = document.createElement('div');
+                    resizeHandleY.className = 'resize-handle-y';
+                    newComponent.appendChild(resizeHandleX);
+                    newComponent.appendChild(resizeHandleY);
+
+                    newComponent.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        selectComponent(compData.id);
+                    });
+                    
+                    if (compData.positioning.type === 'floating') {
+                        newComponent.classList.add('canvas-component', 'box-container', 'floating-box');
+                        newComponent.style.top = compData.positioning.top;
+                        newComponent.style.left = compData.positioning.left;
+                        newComponent.style.width = compData.positioning.width;
+                        newComponent.style.height = compData.positioning.height;
+                        newComponent.style.zIndex = compData.positioning.zIndex;
+                        containerEl.appendChild(newComponent);
+                        addFloatingInteraction(newComponent);
+                    } else {
+                        const layout = compData.layout[device];
+                        const span = Math.min(layout.span, gridConfig[device].columns);
+                        newComponent.className = `canvas-component col-span-${span} ${layout.heightClass}`;
+                        targetEl.appendChild(newComponent);
+                        addResizeFunctionality(newComponent, device);
+                    }
+
+
+                    if (['row', 'column', 'grid', 'box'].includes(compData.type) && compData.positioning.type !== 'floating') {
+                        const childContainer = newComponent.querySelector('.layout-container');
+                        if(childContainer){
+                            childContainer.dataset.id = compData.id;
+                            if(compData.type === 'grid') childContainer.classList.add(device);
+                            initializeCanvas(childContainer);
+                            renderCanvas(childContainer, compData.children, device);
+                        }
+                    }
+                });
+            }
+            
+            function findComponent(id, components = pageState.rootComponents) {
+                for (const component of components) {
+                    if (component.id === id) return { component, parent: components };
+                    if (component.children && component.children.length > 0) {
+                        const found = findComponent(id, component.children);
+                        if (found) return found;
+                    }
+                }
+                return null;
+            }
+
+            new Sortable(componentList, {
+                group: { name: 'shared', pull: 'clone', put: false },
+                animation: 150,
+                sort: false
+            });
+
+            function initializeCanvas(canvasElement) {
+                new Sortable(canvasElement, {
+                    group: 'shared',
+                    animation: 150,
+                    ghostClass: 'ghost-class',
+                    onAdd: function (evt) {
+                        const item = evt.item;
+                        if (evt.from.id !== 'component-list') return; // Only for new components
+                        
+                        const componentType = item.dataset.componentType;
+                        item.remove();
+
+                        // 컴포넌트별 기본 속성 정의
+                        const defaultProps = {
+                            header: { 'logo-text': '로고', 'nav-link-1': '홈', 'nav-link-2': '상품', 'nav-link-3': '소개' },
+                            hero: { 'headline': '놀라운 제품을 만나보세요', 'subheadline': '최고의 퀄리티, 합리적인 가격.', 'cta-button': '지금 구매하기' },
+                            'product-list': { 
+                                'title': '추천 상품',
+                                'data-source': 'best',
+                                'api-endpoint': '',
+                                'api-key': '',
+                                'category': '',
+                                'limit': '4'
+                            },
+                            footer: { 'copyright': '© 2025 Your Company. All Rights Reserved.' },
+                            text: { 'content': '여기에 텍스트를 입력하세요' },
+                            button: { 'text': '버튼' },
+                            image: { 'src': 'https://placehold.co/400x300/e2e8f0/333?text=Image', 'alt': 'Image' },
+                            card: { 'title': '카드 제목', 'description': '카드 설명을 여기에 입력하세요.', 'image': 'https://placehold.co/300x200/e2e8f0/333?text=Card+Image', 'button-text': '자세히 보기' },
+                            banner: { 'title': '배너 제목', 'subtitle': '배너 부제목', 'cta': '액션 버튼' },
+                            video: { 'title': '비디오 제목', 'description': '비디오 설명' },
+                            form: { 'title': '문의하기', 'submit-text': '전송' }
+                        };
+
+                        const newComponentData = {
+                            id: `comp-${Date.now()}`,
+                            type: componentType,
+                            props: defaultProps[componentType] || {},
+                            children: ['row', 'column', 'grid', 'box'].includes(componentType) ? [] : null,
+                            layout: {
+                                pc: { span: 12, heightClass: 'h-auto' },
+                                mobile: { span: 4, heightClass: 'h-auto' }
+                            },
+                             positioning: {
+                                type: componentType === 'box' ? 'floating' : 'grid',
+                                top: '50px', left: '50px', width: '250px', height: '150px', zIndex: '10'
+                            }
+                        };
+
+                        const parentId = evt.to.dataset.id;
+                        if (parentId.startsWith('root-')) {
+                            pageState.rootComponents.splice(evt.newIndex, 0, newComponentData);
+                        } else {
+                            const { component: parent } = findComponent(parentId);
+                            if (parent) parent.children.splice(evt.newIndex, 0, newComponentData);
+                        }
+                        selectComponent(newComponentData.id);
+                        fullRender();
+                    },
+                    onEnd: function (evt) {
+                        const itemId = evt.item.dataset.id;
+                        const fromId = evt.from.dataset.id;
+                        const toId = evt.to.dataset.id;
+
+                        const { component: movedItem, parent: fromContainer } = findComponent(itemId);
+                        const itemIndex = fromContainer.findIndex(c => c.id === itemId);
+                        fromContainer.splice(itemIndex, 1);
+                        
+                        const toContainer = toId.startsWith('root-') ? pageState.rootComponents : findComponent(toId).component.children;
+                        toContainer.splice(evt.newIndex, 0, movedItem);
+
+                        fullRender();
+                    }
+                });
+            }
+            initializeCanvas(pcCanvas);
+            initializeCanvas(mobileCanvas);
+
+            function selectComponent(componentId) {
+                pageState.selectedComponentId = componentId;
+                document.querySelectorAll('.selected-component').forEach(el => el.classList.remove('selected-component'));
+                if(componentId){
+                    document.querySelectorAll(`[data-id="${componentId}"]`).forEach(el => el.classList.add('selected-component'));
+                }
+                renderProperties(componentId);
+                renderLayerPanel(); 
+            }
+            
+            function renderLayerPanel() {
+                layerPanel.innerHTML = '';
+                const rootUl = document.createElement('ul');
+                
+                function buildLayer(components, container) {
+                    components.forEach(comp => {
+                        const li = document.createElement('li');
+                        li.textContent = `${comp.type} (#${comp.id.slice(-4)})`;
+                        li.dataset.id = comp.id;
+                        if(comp.id === pageState.selectedComponentId) {
+                            li.classList.add('selected-layer');
+                        }
+                        li.onclick = (e) => {
+                            e.stopPropagation();
+                            selectComponent(comp.id);
+                        };
+                        container.appendChild(li);
+
+                        if(comp.children && comp.children.length >= 0) {
+                            const childUl = document.createElement('ul');
+                            li.appendChild(childUl);
+                            buildLayer(comp.children, childUl);
+                        }
+                    });
+                }
+                buildLayer(pageState.rootComponents, rootUl);
+                layerPanel.appendChild(rootUl);
+            }
+
+            function addFloatingInteraction(item) {
+                const componentId = item.dataset.id;
+                
+                // Dragging
+                item.addEventListener('mousedown', e => {
+                    if (e.target.closest('.resize-handle-x, .resize-handle-y')) return;
+                    e.preventDefault();
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const startLeft = item.offsetLeft;
+                    const startTop = item.offsetTop;
+                    const onMouseMove = (moveEvent) => {
+                        const dx = (moveEvent.clientX - startX) / viewport.scale;
+                        const dy = (moveEvent.clientY - startY) / viewport.scale;
+                        item.style.left = `${startLeft + dx}px`;
+                        item.style.top = `${startTop + dy}px`;
+                    };
+                    const onMouseUp = () => {
+                        document.removeEventListener('mousemove', onMouseMove);
+                        document.removeEventListener('mouseup', onMouseUp);
+                        const { component } = findComponent(componentId);
+                        if (component) {
+                            component.positioning.left = item.style.left;
+                            component.positioning.top = item.style.top;
+                            fullRender();
+                        }
+                    };
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+                });
+
+                // Resizing
+                const handleX = item.querySelector('.resize-handle-x');
+                const handleY = item.querySelector('.resize-handle-y');
+                
+                handleX.addEventListener('mousedown', e => {
+                     e.preventDefault(); e.stopPropagation();
+                     const startResizeX = e.clientX;
+                     const startResizeWidth = item.offsetWidth;
+                     const onMouseMoveResizeX = (moveEvent) => {
+                         const dx = (moveEvent.clientX - startResizeX) / viewport.scale;
+                         item.style.width = `${startResizeWidth + dx}px`;
+                     };
+                     const onMouseUpResizeX = () => {
+                         document.removeEventListener('mousemove', onMouseMoveResizeX);
+                         document.removeEventListener('mouseup', onMouseUpResizeX);
+                         const { component } = findComponent(componentId);
+                         if(component) {
+                            component.positioning.width = item.style.width;
+                            fullRender();
+                         }
+                     };
+                     document.addEventListener('mousemove', onMouseMoveResizeX);
+                     document.addEventListener('mouseup', onMouseUpResizeX);
+                });
+                handleY.addEventListener('mousedown', e => {
+                     e.preventDefault(); e.stopPropagation();
+                     const startResizeY = e.clientY;
+                     const startResizeHeight = item.offsetHeight;
+                     const onMouseMoveResizeY = (moveEvent) => {
+                         const dy = (moveEvent.clientY - startResizeY) / viewport.scale;
+                         item.style.height = `${startResizeHeight + dy}px`;
+                     };
+                     const onMouseUpResizeY = () => {
+                         document.removeEventListener('mousemove', onMouseMoveResizeY);
+                         document.removeEventListener('mouseup', onMouseUpResizeY);
+                         const { component } = findComponent(componentId);
+                         if(component) {
+                             component.positioning.height = item.style.height;
+                             fullRender();
+                         }
+                     };
+                     document.addEventListener('mousemove', onMouseMoveResizeY);
+                     document.addEventListener('mouseup', onMouseUpResizeY);
+                });
+            }
+
+            function addResizeFunctionality(item, device) {
+                const handleX = item.querySelector('.resize-handle-x');
+                const handleY = item.querySelector('.resize-handle-y');
+                const componentId = item.dataset.id;
+                
+                const parentEl = item.parentElement;
+                const isFlexChild = parentEl.classList.contains('row-container') || parentEl.classList.contains('column-container');
+
+                if (isFlexChild) { 
+                    handleX.style.cursor = 'ew-resize';
+                    // Simplified pixel-based resizing for flex children
+                    handleX.addEventListener('mousedown', e => {
+                        e.preventDefault(); e.stopPropagation();
+                        const startX = e.clientX;
+                        const startWidth = item.offsetWidth;
+                        const onMouseMove = (moveEvent) => {
+                            const dx = (moveEvent.clientX - startX) / viewport.scale;
+                            item.style.width = `${startWidth + dx}px`;
+                        };
+                        const onMouseUp = () => {
+                            document.removeEventListener('mousemove', onMouseMove);
+                            document.removeEventListener('mouseup', onMouseUp);
+                            const { component } = findComponent(componentId);
+                            if(component) {
+                                component.layout[device].width = item.style.width; // A new property might be needed
+                                fullRender();
+                            }
+                        };
+                        document.addEventListener('mousemove', onMouseMove);
+                        document.addEventListener('mouseup', onMouseUp);
+                    });
+                    // Y handle can be similar if needed
+                    return;
+                }
+                
+
+                const canvasEl = item.closest('.canvas-grid');
+                if (!canvasEl) return;
+                const config = (canvasEl.id.includes('mobile')) ? gridConfig.mobile : gridConfig.pc;
+
+                // --- Width Resizing (X-axis) ---
+                let startX, startWidth, currentSpan = -1;
+                let spanWidths = []; 
+                
+                function onMouseDownX(e) {
+                    e.preventDefault(); e.stopPropagation();
+                    startX = e.clientX;
+                    startWidth = item.offsetWidth;
+                    const { component } = findComponent(componentId);
+                    if (component) currentSpan = component.layout[device].span;
+                    
+                    const columnWidth = (canvasEl.offsetWidth - ((config.columns - 1) * config.gap)) / config.columns;
+                    spanWidths = Array.from({ length: config.columns }, (_, i) => {
+                        const n = i + 1;
+                        return n * columnWidth + (n - 1) * config.gap;
+                    });
+                    
+                    document.addEventListener('mousemove', onMouseMoveX);
+                    document.addEventListener('mouseup', onMouseUpX);
+                }
+                function onMouseMoveX(e) {
+                    if (spanWidths.length === 0) return;
+                    const dx = (e.clientX - startX) / viewport.scale;
+                    const currentPixelWidth = startWidth + dx;
+                    
+                    const closestIndex = spanWidths.reduce((prevIndex, currentWidth, currentIndex) => {
+                        const prevDiff = Math.abs(spanWidths[prevIndex] - currentPixelWidth);
+                        const currentDiff = Math.abs(currentWidth - currentPixelWidth);
+                        return currentDiff < prevDiff ? currentIndex : prevIndex;
+                    }, 0);
+
+                    const newSpan = closestIndex + 1;
+
+                    if (newSpan !== currentSpan) {
+                        item.className = item.className.replace(/col-span-\d+/, `col-span-${newSpan}`);
+                        currentSpan = newSpan;
+                    }
+                }
+                function onMouseUpX() {
+                    document.removeEventListener('mousemove', onMouseMoveX);
+                    document.removeEventListener('mouseup', onMouseUpX);
+                    const { component } = findComponent(componentId);
+                    if(component && currentSpan > 0) {
+                        component.layout[device].span = currentSpan;
+                        fullRender();
+                    }
+                }
+                handleX.addEventListener('mousedown', onMouseDownX);
+
+                // --- Height Resizing (Y-axis) ---
+                let startY, startHeight, currentHeightClass = '';
+                function onMouseDownY(e) {
+                    e.preventDefault(); e.stopPropagation();
+                    startY = e.clientY;
+                    startHeight = item.offsetHeight;
+                    const { component } = findComponent(componentId);
+                    if (component) currentHeightClass = component.layout[device].heightClass;
+
+                    document.addEventListener('mousemove', onMouseMoveY);
+                    document.addEventListener('mouseup', onMouseUpY);
+                }
+                function onMouseMoveY(e) { 
+                    const dy = (e.clientY - startY) / viewport.scale;
+                    const currentPixelHeight = startHeight + dy;
+                    const rem = 16;
+                    const vh = window.innerHeight / 100;
+                    const heightInPixels = heightScale.map(h => {
+                        if (h.class.startsWith('h-[')) return parseFloat(h.class.match(/\[(\d+)vh\]/)[1]) * vh;
+                        if (h.class === 'h-screen') return window.innerHeight;
+                        if (h.class === 'h-auto') return -1;
+                        return parseFloat(h.class.split('-')[1]) * 0.25 * rem;
+                    });
+                    
+                    let closestIndex = heightInPixels.slice(1).reduce((prevIndex, currentPixels, currentIndex) => {
+                         const prevPixels = heightInPixels[prevIndex + 1];
+                         if(prevPixels < 0) return currentIndex;
+                         if(currentPixels < 0) return prevIndex;
+
+                        const prevDiff = Math.abs(prevPixels - currentPixelHeight);
+                        const currentDiff = Math.abs(currentPixels - currentPixelHeight);
+                        return currentDiff < prevDiff ? currentIndex : prevIndex;
+                    }, 0) + 1;
+                    
+                    const newHeightClass = heightScale[closestIndex].class;
+
+                    if (newHeightClass !== currentHeightClass) {
+                        const classList = item.className.split(' ').filter(c => !c.startsWith('h-'));
+                        classList.push(newHeightClass);
+                        item.className = classList.join(' ');
+                        currentHeightClass = newHeightClass;
+                    }
+                }
+                function onMouseUpY() {
+                    document.removeEventListener('mousemove', onMouseMoveY);
+                    document.removeEventListener('mouseup', onMouseUpY);
+                    const { component } = findComponent(componentId);
+                    if(component && currentHeightClass) {
+                        component.layout[device].heightClass = currentHeightClass;
+                        fullRender();
+                    }
+                }
+                handleY.addEventListener('mousedown', onMouseDownY);
+            }
+
+            function renderProperties(componentId) {
+                const { component: compData } = findComponent(componentId) || {};
+                if (!compData) {
+                    propertiesPanel.innerHTML = '<p class="text-gray-500">수정할 컴포넌트를 캔버스에서 선택하세요.</p>';
+                    return;
+                }
+
+                propertiesPanel.innerHTML = '';
+
+                // 컴포넌트 정보 헤더
+                const headerDiv = document.createElement('div');
+                headerDiv.className = 'mb-4 p-3 bg-gray-50 rounded-lg';
+                headerDiv.innerHTML = `
+                    <h3 class="font-bold text-lg text-gray-800">${compData.type.toUpperCase()}</h3>
+                    <p class="text-sm text-gray-600">ID: ${compData.id.slice(-8)}</p>
+                `;
+                propertiesPanel.appendChild(headerDiv);
+
+                // 위치 및 크기 설정
+                if(compData.type === 'box') {
+                    const posSection = document.createElement('div');
+                    posSection.className = 'mb-6';
+                    posSection.innerHTML = '<h4 class="font-semibold text-gray-700 mb-3">위치 및 크기</h4>';
+                    
+                    const posDetails = document.createElement('div');
+                    posDetails.className = 'grid grid-cols-2 gap-3';
+                    posDetails.innerHTML = `
+                        <div><label class="block text-xs font-medium text-gray-600 mb-1">Top (px)</label><input type="number" data-pos="top" value="${parseInt(compData.positioning.top)}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded"></div>
+                        <div><label class="block text-xs font-medium text-gray-600 mb-1">Left (px)</label><input type="number" data-pos="left" value="${parseInt(compData.positioning.left)}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded"></div>
+                        <div><label class="block text-xs font-medium text-gray-600 mb-1">Width (px)</label><input type="number" data-pos="width" value="${parseInt(compData.positioning.width)}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded"></div>
+                        <div><label class="block text-xs font-medium text-gray-600 mb-1">Height (px)</label><input type="number" data-pos="height" value="${parseInt(compData.positioning.height)}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded"></div>
+                        <div class="col-span-2"><label class="block text-xs font-medium text-gray-600 mb-1">Z-Index</label><input type="number" data-pos="zIndex" value="${compData.positioning.zIndex}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded"></div>
+                    `;
+                    let positionRenderTimeout;
+                    posDetails.querySelectorAll('input').forEach(input => {
+                        input.onchange = (e) => {
+                            const prop = e.target.dataset.pos;
+                            compData.positioning[prop] = e.target.type === 'number' ? e.target.value : `${e.target.value}px`;
+                            
+                            if (positionRenderTimeout) {
+                                clearTimeout(positionRenderTimeout);
+                            }
+                            
+                            positionRenderTimeout = setTimeout(() => {
+                                fullRender();
+                            }, 300);
+                        };
+                    });
+                    posSection.appendChild(posDetails);
+                    propertiesPanel.appendChild(posSection);
+
+                } else {
+                    const layoutSection = document.createElement('div');
+                    layoutSection.className = 'mb-6';
+                    layoutSection.innerHTML = '<h4 class="font-semibold text-gray-700 mb-3">레이아웃</h4>';
+                    
+                    const devices = ['PC', 'Mobile'];
+                    let activeDevice = 'pc';
+                    const tabs = document.createElement('div');
+                    tabs.className = 'flex border-b mb-3';
+                    devices.forEach(d => {
+                        const tab = document.createElement('button');
+                        tab.textContent = d;
+                        tab.className = 'px-3 py-2 -mb-px text-sm font-medium border-b-2';
+                        tab.onclick = () => {
+                            activeDevice = d.toLowerCase();
+                            updateControls();
+                            tabs.querySelectorAll('button').forEach(t => t.classList.remove('border-blue-500', 'text-blue-600'));
+                            tab.classList.add('border-blue-500', 'text-blue-600');
+                        }
+                         if (d.toLowerCase() === activeDevice) tab.classList.add('border-blue-500', 'text-blue-600');
+                        else tab.classList.add('border-transparent', 'text-gray-500');
+                        tabs.appendChild(tab);
+                    });
+                    layoutSection.appendChild(tabs);
+                    
+                    const controlsContainer = document.createElement('div');
+                    controlsContainer.className = 'grid grid-cols-2 gap-3';
+                    const widthControl = document.createElement('div');
+                    const heightControl = document.createElement('div');
+
+                    function updateControls() {
+                        const layout = compData.layout[activeDevice];
+                        const config = gridConfig[activeDevice];
+                        widthControl.innerHTML = `<label class="block text-xs font-medium text-gray-600 mb-1">너비 (칸)</label><input type="number" min="1" max="${config.columns}" value="${layout.span}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded">`;
+                        let widthRenderTimeout;
+                        widthControl.querySelector('input').oninput = (e) => {
+                            layout.span = Math.max(1, Math.min(config.columns, parseInt(e.target.value) || 1));
+                            
+                            if (widthRenderTimeout) {
+                                clearTimeout(widthRenderTimeout);
+                            }
+                            
+                            widthRenderTimeout = setTimeout(() => {
+                                fullRender();
+                            }, 300);
+                        };
+                        heightControl.innerHTML = `<label class="block text-xs font-medium text-gray-600 mb-1">높이</label><select class="w-full px-2 py-1 text-sm border border-gray-300 rounded">${heightScale.map(h => `<option value="${h.class}">${h.name}</option>`).join('')}</select>`;
+                        const heightSelect = heightControl.querySelector('select');
+                        heightSelect.value = layout.heightClass;
+                        let heightRenderTimeout;
+                        heightSelect.onchange = (e) => {
+                            layout.heightClass = e.target.value;
+                            
+                            if (heightRenderTimeout) {
+                                clearTimeout(heightRenderTimeout);
+                            }
+                            
+                            heightRenderTimeout = setTimeout(() => {
+                                fullRender();
+                            }, 300);
+                        };
+                    }
+                    
+                    controlsContainer.appendChild(widthControl);
+                    controlsContainer.appendChild(heightControl);
+                    layoutSection.appendChild(controlsContainer);
+                    propertiesPanel.appendChild(layoutSection);
+                    updateControls();
+                }
+
+                // 추천상품 컴포넌트의 경우 특별한 데이터 연결 UI 제공
+                if (compData.type === 'product-list') {
+                    const dataConnectionSection = document.createElement('div');
+                    dataConnectionSection.className = 'mb-6';
+                    dataConnectionSection.innerHTML = '<h4 class="font-semibold text-gray-700 mb-3">데이터 연결</h4>';
+                    
+                    // 데이터 소스 선택
+                    const dataSourceWrapper = document.createElement('div');
+                    dataSourceWrapper.className = 'mb-4';
+                    dataSourceWrapper.innerHTML = `
+                        <label class="block text-xs font-medium text-gray-600 mb-2">데이터 소스</label>
+                        <select class="w-full px-2 py-1 text-sm border border-gray-300 rounded" data-prop="data-source">
+                            <option value="best">BEST 상품</option>
+                            <option value="personalized">개인화 추천</option>
+                            <option value="cart-based">카트 기반 추천</option>
+                            <option value="category">카테고리별</option>
+                            <option value="api">API 연결</option>
+                        </select>
+                    `;
+                    
+                    const dataSourceSelect = dataSourceWrapper.querySelector('select');
+                    dataSourceSelect.value = compData.props['data-source'] || 'best';
+                    
+                    let dataSourceTimeout;
+                    dataSourceSelect.onchange = (e) => {
+                        compData.props['data-source'] = e.target.value;
+                        updateDataConnectionUI();
+                        
+                        if (dataSourceTimeout) {
+                            clearTimeout(dataSourceTimeout);
+                        }
+                        dataSourceTimeout = setTimeout(() => {
+                            fullRender();
+                        }, 300);
+                    };
+                    
+                    dataConnectionSection.appendChild(dataSourceWrapper);
+                    
+                    // 동적 UI 컨테이너
+                    const dynamicUIContainer = document.createElement('div');
+                    dynamicUIContainer.id = 'dynamic-data-ui';
+                    
+                    function updateDataConnectionUI() {
+                        dynamicUIContainer.innerHTML = '';
+                        const dataSource = compData.props['data-source'];
+                        
+                        if (dataSource === 'api') {
+                            // API 연결 설정
+                            const apiWrapper = document.createElement('div');
+                            apiWrapper.className = 'space-y-3';
+                            apiWrapper.innerHTML = `
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">API 엔드포인트</label>
+                                    <input type="url" value="${compData.props['api-endpoint'] || ''}" 
+                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                                           placeholder="https://api.example.com/products" data-prop="api-endpoint">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">API 키</label>
+                                    <input type="password" value="${compData.props['api-key'] || ''}" 
+                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                                           placeholder="API 키를 입력하세요" data-prop="api-key">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">상품 개수</label>
+                                    <input type="number" min="1" max="20" value="${compData.props['limit'] || '4'}" 
+                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                                           data-prop="limit">
+                                </div>
+                                <div class="mt-3">
+                                    <button class="w-full bg-blue-500 text-white py-2 px-3 rounded text-sm hover:bg-blue-600 transition" 
+                                            onclick="testAPIConnection()">API 연결 테스트</button>
+                                </div>
+                            `;
+                            dynamicUIContainer.appendChild(apiWrapper);
+                            
+                        } else if (dataSource === 'category') {
+                            // 카테고리별 설정
+                            const categoryWrapper = document.createElement('div');
+                            categoryWrapper.className = 'space-y-3';
+                            categoryWrapper.innerHTML = `
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">카테고리</label>
+                                    <select class="w-full px-2 py-1 text-sm border border-gray-300 rounded" data-prop="category">
+                                        <option value="">전체</option>
+                                        <option value="electronics">전자제품</option>
+                                        <option value="fashion">패션</option>
+                                        <option value="home">홈&리빙</option>
+                                        <option value="beauty">뷰티</option>
+                                        <option value="sports">스포츠</option>
+                                        <option value="books">도서</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">상품 개수</label>
+                                    <input type="number" min="1" max="20" value="${compData.props['limit'] || '4'}" 
+                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                                           data-prop="limit">
+                                </div>
+                            `;
+                            dynamicUIContainer.appendChild(categoryWrapper);
+                            
+                        } else {
+                            // BEST, 개인화, 카트 기반 추천
+                            const simpleWrapper = document.createElement('div');
+                            simpleWrapper.className = 'space-y-3';
+                            simpleWrapper.innerHTML = `
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">상품 개수</label>
+                                    <input type="number" min="1" max="20" value="${compData.props['limit'] || '4'}" 
+                                           class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                                           data-prop="limit">
+                                </div>
+                                <div class="p-2 bg-blue-50 rounded text-xs text-blue-700">
+                                    ${dataSource === 'best' ? '인기 상품을 자동으로 표시합니다.' : 
+                                      dataSource === 'personalized' ? '사용자 행동 기반 개인화 추천을 표시합니다.' : 
+                                      '장바구니 상품 기반 추천을 표시합니다.'}
+                                </div>
+                            `;
+                            dynamicUIContainer.appendChild(simpleWrapper);
+                        }
+                        
+                        // 동적 UI의 모든 입력 필드에 이벤트 리스너 추가
+                        dynamicUIContainer.querySelectorAll('input, select').forEach(input => {
+                            let renderTimeout;
+                            input.oninput = input.onchange = (e) => {
+                                const prop = e.target.dataset.prop;
+                                if (prop) {
+                                    compData.props[prop] = e.target.value;
+                                    
+                                    if (renderTimeout) {
+                                        clearTimeout(renderTimeout);
+                                    }
+                                    
+                                    renderTimeout = setTimeout(() => {
+                                        fullRender();
+                                    }, 300);
+                                }
+                            };
+                        });
+                    }
+                    
+                    updateDataConnectionUI();
+                    dataConnectionSection.appendChild(dynamicUIContainer);
+                    propertiesPanel.appendChild(dataConnectionSection);
+                }
+                
+                // 일반 콘텐츠 속성 (추천상품이 아닌 경우)
+                if (Object.keys(compData.props).length > 0 && compData.type !== 'product-list') {
+                    const contentSection = document.createElement('div');
+                    contentSection.className = 'mb-6';
+                    contentSection.innerHTML = '<h4 class="font-semibold text-gray-700 mb-3">콘텐츠</h4>';
+                    
+                    Object.keys(compData.props).forEach(propKey => {
+                        const val = compData.props[propKey];
+                        const inputWrapper = document.createElement('div');
+                        inputWrapper.className = 'mb-3';
+                        
+                        // 속성명을 한국어로 변환
+                        const propLabels = {
+                            'logo-text': '로고 텍스트',
+                            'nav-link-1': '네비게이션 1',
+                            'nav-link-2': '네비게이션 2', 
+                            'nav-link-3': '네비게이션 3',
+                            'headline': '제목',
+                            'subheadline': '부제목',
+                            'cta-button': '버튼 텍스트',
+                            'title': '제목',
+                            'content': '내용',
+                            'text': '텍스트',
+                            'src': '이미지 URL',
+                            'alt': '대체 텍스트',
+                            'description': '설명',
+                            'image': '이미지 URL',
+                            'button-text': '버튼 텍스트',
+                            'subtitle': '부제목',
+                            'cta': '액션 버튼',
+                            'submit-text': '전송 버튼 텍스트',
+                            'copyright': '저작권'
+                        };
+                        
+                        const label = propLabels[propKey] || propKey;
+                        
+                        // URL 속성인 경우 더 큰 입력 필드 사용
+                        if (propKey === 'src' || propKey === 'image') {
+                            inputWrapper.innerHTML = `
+                                <label class="block text-xs font-medium text-gray-600 mb-1">${label}</label>
+                                <input type="url" value="${val}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded" placeholder="이미지 URL을 입력하세요">
+                            `;
+                        } else if (propKey === 'description' || propKey === 'content') {
+                            inputWrapper.innerHTML = `
+                                <label class="block text-xs font-medium text-gray-600 mb-1">${label}</label>
+                                <textarea class="w-full px-2 py-1 text-sm border border-gray-300 rounded" rows="2" placeholder="내용을 입력하세요">${val}</textarea>
+                            `;
+                        } else {
+                            inputWrapper.innerHTML = `
+                                <label class="block text-xs font-medium text-gray-600 mb-1">${label}</label>
+                                <input type="text" value="${val}" class="w-full px-2 py-1 text-sm border border-gray-300 rounded" placeholder="${label}을 입력하세요">
+                            `;
+                        }
+                        
+                        const input = inputWrapper.querySelector('input, textarea');
+                        let renderTimeout;
+                        
+                        input.oninput = (e) => {
+                            compData.props[propKey] = e.target.value;
+                            
+                            // 기존 타이머 클리어
+                            if (renderTimeout) {
+                                clearTimeout(renderTimeout);
+                            }
+                            
+                            // 300ms 후에 렌더링 (debounce)
+                            renderTimeout = setTimeout(() => {
+                                fullRender();
+                            }, 300);
+                        };
+                        
+                        // 포커스 아웃 시 즉시 렌더링
+                        input.onblur = () => {
+                            if (renderTimeout) {
+                                clearTimeout(renderTimeout);
+                                fullRender();
+                            }
+                        };
+                        
+                        contentSection.appendChild(inputWrapper);
+                    });
+                    
+                    propertiesPanel.appendChild(contentSection);
+                }
+                
+                // 추천상품의 경우 제목만 별도로 표시
+                if (compData.type === 'product-list') {
+                    const titleSection = document.createElement('div');
+                    titleSection.className = 'mb-6';
+                    titleSection.innerHTML = '<h4 class="font-semibold text-gray-700 mb-3">제목</h4>';
+                    
+                    const titleWrapper = document.createElement('div');
+                    titleWrapper.innerHTML = `
+                        <input type="text" value="${compData.props['title'] || '추천 상품'}" 
+                               class="w-full px-2 py-1 text-sm border border-gray-300 rounded" 
+                               placeholder="제목을 입력하세요" data-prop="title">
+                    `;
+                    
+                    const titleInput = titleWrapper.querySelector('input');
+                    let titleTimeout;
+                    titleInput.oninput = (e) => {
+                        compData.props['title'] = e.target.value;
+                        
+                        if (titleTimeout) {
+                            clearTimeout(titleTimeout);
+                        }
+                        
+                        titleTimeout = setTimeout(() => {
+                            fullRender();
+                        }, 300);
+                    };
+                    
+                    titleSection.appendChild(titleWrapper);
+                    propertiesPanel.appendChild(titleSection);
+                }
+
+                // 삭제 버튼
+                const deleteButton = document.createElement('button');
+                deleteButton.textContent = '컴포넌트 삭제';
+                deleteButton.className = 'w-full mt-4 bg-red-500 text-white py-2 rounded-lg hover:bg-red-600 transition text-sm font-medium';
+                deleteButton.onclick = () => {
+                    if (confirm('정말로 이 컴포넌트를 삭제하시겠습니까?')) {
+                        const { parent } = findComponent(componentId);
+                        const index = parent.findIndex(c => c.id === componentId);
+                        parent.splice(index, 1);
+                        selectComponent(null);
+                        fullRender();
+                    }
+                };
+                propertiesPanel.appendChild(deleteButton);
+            }
+            
+            const mainContent = document.getElementById('main-content');
+            const viewportWrapper = document.getElementById('viewport-wrapper');
+            const zoomControls = document.getElementById('zoom-controls');
+            let viewport = { scale: 1, x: 0, y: 0 };
+            let isPanning = false;
+            let panStart = { x: 0, y: 0 };
+            
+            function applyTransform() {
+                viewportWrapper.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
+                zoomControls.textContent = `${Math.round(viewport.scale * 100)}%`;
+            }
+
+            mainContent.addEventListener('wheel', e => {
+                e.preventDefault();
+                if (e.ctrlKey || e.metaKey) { // Zoom
+                    const rect = mainContent.getBoundingClientRect();
+                    const mouseX = e.clientX - rect.left;
+                    const mouseY = e.clientY - rect.top;
+
+                    const mouseBeforeZoomX = (mouseX - viewport.x) / viewport.scale;
+                    const mouseBeforeZoomY = (mouseY - viewport.y) / viewport.scale;
+
+                    const delta = e.deltaY * -0.005;
+                    const newScale = Math.max(0.2, Math.min(3, viewport.scale + delta));
+                    viewport.scale = newScale;
+
+                    viewport.x = mouseX - mouseBeforeZoomX * newScale;
+                    viewport.y = mouseY - mouseBeforeZoomY * newScale;
+
+                } else { // Pan
+                    viewport.x -= e.deltaX;
+                    viewport.y -= e.deltaY;
+                }
+                applyTransform();
+            });
+
+            window.addEventListener('keydown', e => {
+                if(e.code === 'Space' && !isPanning) {
+                    e.preventDefault();
+                    viewportWrapper.classList.add('panning');
+                }
+            });
+            window.addEventListener('keyup', e => {
+                if(e.code === 'Space') {
+                    viewportWrapper.classList.remove('panning');
+                }
+            });
+
+            mainContent.addEventListener('mousedown', e => {
+                if (e.buttons === 1 && viewportWrapper.classList.contains('panning')) {
+                    isPanning = true;
+                    panStart.x = e.clientX - viewport.x;
+                    panStart.y = e.clientY - viewport.y;
+                }
+            });
+
+            mainContent.addEventListener('mousemove', e => {
+                if (isPanning) {
+                    viewport.x = e.clientX - panStart.x;
+                    viewport.y = e.clientY - panStart.y;
+                    applyTransform();
+                }
+            });
+
+            window.addEventListener('mouseup', () => { isPanning = false; });
+            
+            zoomControls.addEventListener('click', () => {
+                viewport = { scale: 1, x: 0, y: 0 };
+                applyTransform();
+            });
+
+            const mobileViewport = document.getElementById('mobile-viewport');
+            const pcViewport = document.getElementById('pc-viewport');
+
+            function initViewportInteraction(viewportEl) {
+                const titleEl = viewportEl.querySelector('.viewport-title');
+                
+                titleEl.addEventListener('mousedown', (e) => {
+                    e.preventDefault();
+                    const startX = e.clientX / viewport.scale;
+                    const startY = e.clientY / viewport.scale;
+                    const startLeft = viewportEl.offsetLeft;
+                    const startTop = viewportEl.offsetTop;
+
+                    const onMouseMove = (moveEvent) => {
+                        const dx = (moveEvent.clientX / viewport.scale) - startX;
+                        const dy = (moveEvent.clientY / viewport.scale) - startY;
+                        viewportEl.style.left = `${startLeft + dx}px`;
+                        viewportEl.style.top = `${startTop + dy}px`;
+                    };
+
+                    const onMouseUp = () => {
+                        document.removeEventListener('mousemove', onMouseMove);
+                        document.removeEventListener('mouseup', onMouseUp);
+                    };
+
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+                });
+
+                const handles = viewportEl.querySelectorAll('.resize-handle-viewport');
+                handles.forEach(handle => {
+                    handle.addEventListener('mousedown', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const startX = e.clientX / viewport.scale;
+                        const startY = e.clientY / viewport.scale;
+                        const startWidth = viewportEl.offsetWidth;
+                        const startHeight = viewportEl.offsetHeight;
+                        const startLeft = viewportEl.offsetLeft;
+                        const startTop = viewportEl.offsetTop;
+
+                        const onMouseMove = (moveEvent) => {
+                            const dx = (moveEvent.clientX / viewport.scale) - startX;
+                            const dy = (moveEvent.clientY / viewport.scale) - startY;
+
+                            if (handle.classList.contains('handle-r')) viewportEl.style.width = `${startWidth + dx}px`;
+                            else if (handle.classList.contains('handle-l')) {
+                                viewportEl.style.width = `${startWidth - dx}px`;
+                                viewportEl.style.left = `${startLeft + dx}px`;
+                            } else if (handle.classList.contains('handle-b')) viewportEl.style.height = `${startHeight + dy}px`;
+                            else if (handle.classList.contains('handle-t')) {
+                                viewportEl.style.height = `${startHeight - dy}px`;
+                                viewportEl.style.top = `${startTop + dy}px`;
+                            }
+                        };
+                        const onMouseUp = () => {
+                            document.removeEventListener('mousemove', onMouseMove);
+                            document.removeEventListener('mouseup', onMouseUp);
+                        };
+                        document.addEventListener('mousemove', onMouseMove);
+                        document.addEventListener('mouseup', onMouseUp);
+                    });
+                });
+            }
+
+            initViewportInteraction(mobileViewport);
+            initViewportInteraction(pcViewport);
+
+            const mobileDimensionsEl = document.getElementById('mobile-dimensions');
+            const pcDimensionsEl = document.getElementById('pc-dimensions');
+
+            const observer = new ResizeObserver(entries => {
+                for (let entry of entries) {
+                    const { width, height } = entry.contentRect;
+                    const formatted = `(${Math.round(width)}px × ${Math.round(height)}px)`;
+                    if (entry.target.id === 'mobile-canvas') mobileDimensionsEl.textContent = formatted;
+                    else if (entry.target.id === 'pc-canvas') pcDimensionsEl.textContent = formatted;
+                }
+            });
+            observer.observe(mobileCanvas);
+            observer.observe(pcCanvas);
+            
+            function setInitialPositions() {
+                const container = document.getElementById('viewport-container');
+                const containerWidth = container.offsetWidth;
+                
+                const mobileWidth = mobileViewport.offsetWidth;
+                const pcWidth = pcViewport.offsetWidth;
+                const margin = 200; // 간격을 줄여서 더 가깝게 배치
+                const totalWidth = mobileWidth + pcWidth + margin;
+
+                const startX = (containerWidth - totalWidth) / 2 - 100; // PC 뷰포트를 더 왼쪽으로 이동
+                
+                mobileViewport.style.left = `${startX}px`;
+                mobileViewport.style.top = '50px';
+
+                pcViewport.style.left = `${startX + mobileWidth + margin}px`;
+                pcViewport.style.top = '50px';
+            }
+            
+            applyTransform();
+            fullRender();
+            lucide.createIcons();
+            setTimeout(setInitialPositions, 0);
+        });
+    </script>
+</body>
+</html>
+
